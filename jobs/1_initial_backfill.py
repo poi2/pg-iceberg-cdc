@@ -19,6 +19,7 @@ df = spark.read \
     .option("dbtable", "public.orders") \
     .option("user", "postgres") \
     .option("password", "postgres") \
+    .option("driver", "org.postgresql.Driver") \
     .load()
 
 print(f"Read {df.count()} rows from PostgreSQL")
