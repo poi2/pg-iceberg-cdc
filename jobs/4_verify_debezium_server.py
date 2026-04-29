@@ -15,15 +15,23 @@ spark = SparkSession.builder \
     .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem") \
     .getOrCreate()
 
-metadata_path = "s3a://lakehouse/warehouse-ds/default/postgres_public_orders/metadata/00060-838ddafc-7ef4-41cf-8f98-8085b7785677.metadata.json"
+metadata_path = "s3a://lakehouse/warehouse-ds/default/postgres_public_orders/metadata/00060-ad23e7f8-7c25-453c-a793-6f5bf520464e.metadata.json"
 
-print("=== Debezium Server Iceberg Table ===")
+print("=== Debezium Server Iceberg Table (upsert=false, append-only) ===")
 df = spark.read.format("iceberg").load(metadata_path)
 count = df.count()
 print(f"Total rows: {count}")
 
-print("\nStatus distribution:")
+print("\nOperation distribution:")
 df.createOrReplaceTempView("orders_ds")
+spark.sql("""
+    SELECT __op, count(*) as cnt
+    FROM orders_ds
+    GROUP BY __op
+    ORDER BY cnt DESC
+""").show()
+
+print("\nStatus distribution:")
 spark.sql("""
     SELECT status, count(*) as cnt
     FROM orders_ds
@@ -31,7 +39,13 @@ spark.sql("""
     ORDER BY cnt DESC
 """).show()
 
-print("Sample rows:")
-spark.sql("SELECT * FROM orders_ds LIMIT 5").show(truncate=False)
+print("Sample rows (one per op type):")
+spark.sql("""
+    (SELECT * FROM orders_ds WHERE __op = 'u' LIMIT 2)
+    UNION ALL
+    (SELECT * FROM orders_ds WHERE __op = 'c' LIMIT 2)
+    UNION ALL
+    (SELECT * FROM orders_ds WHERE __op = 'd' LIMIT 2)
+""").show(truncate=False)
 
 spark.stop()
