@@ -69,8 +69,35 @@
 > Spark のシャッフル、Iceberg のファイル管理オーバーヘッドにより非線形に増加する可能性がある。
 > 本番環境 (AlloyDB + GCS + 分散 Spark クラスタ) では並列度向上により大幅に改善される見込み。
 
+## Sail (LakeSail) Comparison
+
+[Sail](https://github.com/lakehq/sail) は Rust 製の Spark 互換エンジン。
+Apache Arrow + DataFusion ベースで、PySpark API を Spark Connect 経由で提供する。
+
+### Backfill: Spark vs Sail
+
+| Step | Spark (Docker) | Sail (native) | Speedup |
+|------|---------------|---------------|---------|
+| PG read | ~3s (JDBC) | 0.1s (connectorx) | 30x |
+| Iceberg write | ~2s | ~0.1s | 20x |
+| Total | **5.2s** | **0.8s** | **6.5x** |
+
+### Sail の制約 (v0.6.1 時点)
+
+- **MERGE INTO: 未実装** → merge ステップには使えない
+- **UPDATE: 未実装** → CDC の差分適用は不可
+- JDBC format 非対応 → connectorx で代替
+- ホストネイティブ実行のため Docker 構成との統合が別途必要
+
+### 結論
+
+Backfill は Sail で高速化可能だが、CDC Merge が未実装のため
+パイプライン全体の置き換えは現時点では不可。
+MERGE INTO の実装状況を追跡し、対応次第で再評価する。
+
 ## Configuration
 
 - S3 Sink: `flush.size=10000`, `rotate.interval.ms=10000`
 - Spark: single executor, default memory (1 GB)
+- Sail: v0.6.1, host-native execution (no Docker overhead)
 - Iceberg: Hadoop catalog, no partitioning
