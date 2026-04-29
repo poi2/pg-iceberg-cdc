@@ -1,0 +1,17 @@
+services:
+  debezium-server:
+    image: ghcr.io/memiiso/debezium-server-iceberg:latest
+    platform: linux/amd64
+    environment:
+      AWS_REGION: us-east-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./debezium-server/application.properties:/debezium/config/application.properties
+      - debezium-data:/debezium/data
+
+volumes:
+  debezium-data:

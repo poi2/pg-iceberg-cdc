@@ -95,6 +95,54 @@ Backfill は Sail で高速化可能だが、CDC Merge が未実装のため
 パイプライン全体の置き換えは現時点では不可。
 MERGE INTO の実装状況を追跡し、対応次第で再評価する。
 
+## Debezium Server + Iceberg Sink
+
+Kafka を使わず、Debezium Server が WAL を直接 Iceberg テーブルに書き込む構成。
+`debezium-server-iceberg` ([memiiso](https://github.com/memiiso/debezium-server-iceberg)) を使用。
+
+### Environment
+
+| Item | Value |
+|------|-------|
+| Image | ghcr.io/memiiso/debezium-server-iceberg:latest |
+| Platform | linux/amd64 on Apple Silicon (Rosetta) |
+| Iceberg | 1.10.0 |
+| Debezium | 3.x (bundled) |
+| Catalog | JdbcCatalog (PostgreSQL) |
+| Sink Mode | upsert (keep-deletes=true) |
+
+### Data Profile
+
+同一の CUD 操作 (50K UPDATE + 50K INSERT + 10K DELETE = 110K CDC events)
+
+### Results
+
+| Step | Duration | Throughput | Notes |
+|------|----------|------------|-------|
+| CUD on PostgreSQL | 0.4s | ~275,000 ops/s | Same operations as Kafka pipeline |
+| CDC → Iceberg (direct upsert) | 32.5s | ~3,385 events/s | 2000 events/batch × 55 commits |
+| **Total** | **32.9s** | | No separate merge step needed |
+
+### Pipeline Comparison
+
+| | Kafka Pipeline | Debezium Server |
+|---|---|---|
+| **CDC Sink** | ~5s (22K events/s) | 32.5s (3.4K events/s) |
+| **Merge** | 6.5s (17K events/s) | N/A (upsert built-in) |
+| **CDC + Merge Total** | ~11.5s | 32.5s |
+| **End-to-end (incl. backfill)** | ~17s | 32.9s (CDC only) |
+| Components | Kafka + Kafka Connect + S3 Sink + Spark | Debezium Server only |
+| Merge step | Required (Spark MERGE INTO) | Not needed |
+| Small file problem | 11 JSON files | 60 Parquet files + 60 snapshots |
+
+### Analysis
+
+- **Throughput**: Kafka pipeline は CDC + Merge 合計で ~11.5s、Debezium Server は 32.5s で約 2.8x 遅い
+- **Architecture**: Debezium Server は Kafka/Spark 不要でシンプル
+- **Rosetta penalty**: amd64 イメージを ARM64 で実行しているため、ネイティブ実行時はさらに高速化される見込み
+- **Small files**: 2000 events/batch でコミットするため、60 個の小さな Parquet ファイルが生成される。本番運用では compaction が必要
+- **Upsert mode**: 削除は `__deleted=true` マーカーで保持。クエリ時にフィルタが必要
+
 ## Configuration
 
 - S3 Sink: `flush.size=10000`, `rotate.interval.ms=10000`

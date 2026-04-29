@@ -2,15 +2,23 @@
 
 Create Iceberg Replica from PostgreSQL using CDC.
 
-Local PoC for a CDC pipeline: PostgreSQL -> Debezium -> Kafka -> MinIO (Iceberg).
-See [docs/decisions.md](docs/decisions.md) for architecture decisions.
+Local PoC for CDC pipelines: two approaches compared side-by-side.
+See [docs/decisions.md](docs/decisions.md) for architecture decisions and [bench.md](bench.md) for performance comparison.
 
 ## Architecture
+
+### Pipeline A: Kafka-based
 
 ```
 PostgreSQL --(JDBC)--> Spark --(initial backfill)--> MinIO (Iceberg)
 PostgreSQL --(WAL)---> Debezium --> Kafka --> S3 Sink --> MinIO (CDC JSON)
 MinIO (CDC JSON) --> Spark --(MERGE INTO)--> MinIO (Iceberg)
+```
+
+### Pipeline B: Debezium Server (Kafka-free)
+
+```
+PostgreSQL --(WAL)---> Debezium Server --(Iceberg Sink)--> MinIO (Iceberg)
 ```
 
 ## Prerequisites
@@ -100,19 +108,47 @@ docker compose exec postgres psql -U postgres -c "SELECT * FROM orders ORDER BY 
 
 Compare with the Spark output from step 7.
 
+## Pipeline B: Debezium Server (Kafka-free)
+
+### 1. Start base services + Debezium Server
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.debezium-server.yml up -d
+```
+
+Debezium Server starts streaming WAL directly to Iceberg on MinIO (no Kafka needed).
+
+### 2. Make changes to PostgreSQL
+
+Same as Pipeline A step 5.
+
+### 3. Verify
+
+CDC events are written directly to Iceberg with upsert. No merge step needed.
+
+```bash
+# Check Debezium Server logs
+docker logs pg-iceberg-cdc-debezium-server-1 2>&1 | grep "Committed"
+```
+
 ## Services
 
 | Service | Port | Description |
 |---------|------|-------------|
-| PostgreSQL | 5432 | Source database |
+| PostgreSQL | 15432 | Source database |
 | MinIO API | 9000 | S3-compatible object storage |
 | MinIO Console | 9001 | Web UI for MinIO |
-| Kafka | 9092 | Message broker (KRaft mode) |
-| Kafka Connect | 8083 | Connector management REST API |
+| Kafka | 9092 | Message broker (KRaft mode, Pipeline A only) |
+| Kafka Connect | 8083 | Connector management REST API (Pipeline A only) |
 | Spark UI | 8080 | Spark master web UI |
+| Debezium Server | - | Direct WAL → Iceberg (Pipeline B only) |
 
 ## Cleanup
 
 ```bash
+# Pipeline A
 docker compose down -v
+
+# Pipeline B
+docker compose -f docker-compose.yml -f docker-compose.debezium-server.yml down -v
 ```
