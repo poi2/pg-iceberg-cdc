@@ -143,6 +143,29 @@ Kafka を使わず、Debezium Server が WAL を直接 Iceberg テーブルに�
 - **Small files**: 2000 events/batch でコミットするため、60 個の小さな Parquet ファイルが生成される。本番運用では compaction が必要
 - **Upsert mode**: 削除は `__deleted=true` マーカーで保持。クエリ時にフィルタが必要
 
+## Merge Source Format: JSON vs Parquet
+
+CDC ログの保存形式が merge ステップに与える影響を比較。
+同一の 110K CDC events を JSON (Kafka S3 Sink) と Parquet (Debezium Server Iceberg Sink, upsert=false) から読み取り、
+100K 行の warehouse Iceberg テーブルに MERGE INTO で適用。
+
+### Results
+
+| Step | JSON | Parquet | Diff |
+|------|------|---------|------|
+| Read CDC | 2.4s | 1.4s | **1.7x faster** |
+| Prepare (count) | 1.0s | 1.5s | |
+| MERGE (upsert) | 2.9s | 3.0s | |
+| MERGE (delete) | 0.8s | 0.8s | |
+| **Total** | **7.1s** | **6.8s** | **~4% faster** |
+
+### Analysis
+
+- **Read**: Parquet はバイナリカラムナ形式で型変換不要。JSON はテキストパースと型推論が必要で 1.7x 遅い
+- **MERGE INTO**: 書き込み側のコストが支配的。ソース形式の差は全体に影響しにくい
+- **スケール**: データ量が大きくなるほど Read の比率が上がり、Parquet の優位性が拡大する見込み
+- **Parquet の付加価値**: クエリ可能 (BigQuery/Spark)、パーティション pruning、列単位の圧縮、time travel
+
 ## Configuration
 
 - S3 Sink: `flush.size=10000`, `rotate.interval.ms=10000`
