@@ -7,9 +7,9 @@ CREATE TABLE orders (
     updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-INSERT INTO orders (customer_name, amount, status) VALUES
-    ('Alice',   1500.00, 'pending'),
-    ('Bob',     2300.50, 'shipped'),
-    ('Charlie',  890.00, 'pending'),
-    ('Diana',   4200.00, 'delivered'),
-    ('Eve',     1100.75, 'pending');
+INSERT INTO orders (customer_name, amount, status)
+SELECT
+    'Customer_' || i,
+    (random() * 10000)::numeric(10,2),
+    CASE (i % 3) WHEN 0 THEN 'pending' WHEN 1 THEN 'shipped' ELSE 'delivered' END
+FROM generate_series(1, 100000) AS i;
